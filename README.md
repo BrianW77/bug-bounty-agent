@@ -1,108 +1,131 @@
-# bug-bounty-agent
-A n8n Bug Bounty AI agent that uses Kali Linux tools on a local machine.
+🐞 Bug Bounty Orchestrator — README
 
-Bug Bounty Orchestrator Documentation
-
-This document provides a structured overview of the current setup for the multi-phase bug bounty orchestrator. The system is composed of one Main Orchestrator that controls execution and coordination across multiple Sub-Orchestrators. Each sub-orchestrator manages its own tools and logic, while findings flow back to the Main Orchestrator for final processing and reporting.
+This project automates a structured, multi-phase bug bounty workflow using n8n, Kali Linux tools, and AI agents.
+The orchestrator runs Recon → Scan → Exploit Prep → Reporting, with validators gating every tool execution.
 
 🔗 High-Level Flow
 
-Main Orchestrator (entry point)
+Main Orchestrator (Sentinel)
 
-Triggered manually (currently) or via Slack (planned fix).
+Entry point, coordinates subflows sequentially.
 
-Runs all subflows sequentially: Recon → Scan → Exploitation → Reporting.
+Enforces scope and session state.
 
-Passes target, scope, and sessionId across flows.
+Ensures Reporting always runs, even on errors.
 
-Collects results and ensures all findings are forwarded to Reporting.
+Communicates status via Chat and sends final reports via Gmail.
 
-Recon Orchestrator
+Phase Order:
 
-Purpose: Discover assets, subdomains, and other reconnaissance data.
+Recon Orchestrator → discover assets and alive hosts.
 
-Tools: e.g., Amass, Subfinder, HTTPX (all connected to Kali Linux).
+Scan Orchestrator → detect services, misconfigs, CVEs.
 
-Validates scope before execution.
+Exploit Orchestrator → validate exploitability.
 
-Outputs: list of subdomains, alive hosts, and metadata.
+Reporting Orchestrator → aggregate findings into Markdown + email.
 
-Scan Orchestrator
+🛠 Toolchain
+✅ Core Tools (default, payout-focused)
 
-Purpose: Scan identified assets for vulnerabilities, open ports, and services.
+Recon
 
-Tools: Nmap, Nuclei, Nikto, WhatWeb.
+Amass — deep subdomain enumeration (passive + active).
 
-Uses Scope Validator to enforce domain/IP restrictions.
+Subfinder — fast passive subdomain discovery.
 
-Outputs: vulnerability candidates, open services, and technology fingerprints.
+HTTPX — probes alive hosts, extracts titles, tech stack.
 
-Exploitation Orchestrator
+Scan
 
-Purpose: Take validated scan/recon findings and test for potential exploits.
+Nuclei — template-based vulnerability scanning (CVE/misconfigs).
 
-Tools (currently connected): SQLMap, XSStrike, Dirsearch, etc.
+Dirsearch — brute-forces hidden dirs/files → often leads to panels or backups.
 
-AI agent constructs commands under restrictions, validated by Scope Validator + Command Policy Validator.
+Nmap — open ports, service banners, version detection.
 
-Outputs: exploit attempts, confirmed vulnerabilities, PoCs.
+Nikto — quick web vuln checks (dangerous files, SSL/TLS, headers).
 
-Reporting Orchestrator
+WhatWeb — tech stack fingerprinting (CMS, frameworks, libraries).
 
-Purpose: Aggregate all findings and create structured bug bounty reports.
+Exploit Prep
 
-Steps:
+SQLMap — detects and exploits SQL injection in parameters/forms.
 
-Collect findings from Recon, Scan, and Exploit.
+XSStrike — identifies reflected and stored XSS vectors.
 
-Perform enrichment and cross-checking.
+WPScan — WordPress vuln scanner (core, plugins, themes).
 
-Generate final Markdown report with vulnerabilities, replication steps, and recommendations.
+Commix — command injection detection/exploitation.
 
-Outputs: .md report file stored locally, human-readable.
+➕ Extended Tools (optional, scope-dependent)
+
+Recon
+
+theHarvester — OSINT for emails and hosts.
+
+Masscan — ultra-fast IP/port sweeps.
+
+Recon-ng — modular recon framework (API integrations).
+
+Scan
+
+Wappalyzer CLI — identifies frameworks and services.
+
+ZMap — internet-scale single-port scanning.
+
+OpenVAS (gvm) — deep vuln scanning (heavier, slower).
+
+Exploit Prep
+
+Hydra — brute-force login cracker (SSH, HTTP, FTP).
+
+Metasploit Framework — broad exploitation framework.
+
+Burp Suite CLI (if available) — scripted proxying/web vuln automation.
 
 🛡 Validators
 
 Scope Validator
-
-Ensures tools only run on allowed domains/IPs defined in scope.allowedDomains.
-
-Confirms tool is listed in scope.connectedTools.
-
-Enforces rate limits and timestamp logging.
+Confirms tools only run on allowed domains/IPs. Enforces rate limits.
 
 Command Policy Validator
+Validates AI-generated commands before execution. Rejects unsafe or disallowed flags.
 
-Validates constructed commands from AI agent before execution.
+Both must pass before a tool executes.
 
-Prevents unsafe, out-of-scope, or destructive commands.
+📤 Data Flow
 
-Ensures only approved flags and syntax are used.
+Recon → Scan: Subdomains/hosts feed into scanning.
 
-Both validators work independently and must pass before a tool executes.
+Scan → Exploit: Vulnerable URLs and params flow into exploit prep.
 
-📤 Data Flow Between Orchestrators
+Exploit → Reporting: Confirmed findings & PoCs → reports.
 
-Recon → Scan: Recon passes discovered domains/hosts to Scan.
+Reporting → Main: Markdown + Gmail final report.
 
-Scan → Exploit: Scan passes open ports, detected services, and potential vulnerabilities to Exploit.
+📊 Flow Diagram
 
-Exploit → Reporting: Exploit passes confirmed findings and exploit attempts to Reporting.
+Main Orchestrator (Sentinel)
+↓
 
-Reporting → Main: Reporting generates the final consolidated bug bounty report and notifies operator.
+Recon Orchestrator (Core + optional tools)
+↓
 
-📊 Flowchart Overview
+Scan Orchestrator (Core + optional tools)
+↓
 
- Main Orchestrator
-       |
-       v
- Recon Orchestrator --> Findings -->
-       |
-       v
- Scan Orchestrator --> Findings -->
-       |
-       v
- Exploit Orchestrator --> Findings -->
-       |
-       v
- Reporting Orchestrator --> Final Report
+Exploit Orchestrator (Core + optional tools)
+↓
+
+Reporting Orchestrator (Markdown + Gmail report)
+
+🚧 Strategy
+
+Default runs: Core 10 tools (Amass, Subfinder, HTTPX, Nuclei, Dirsearch, Nmap, SQLMap, XSStrike, WPScan, Commix).
+
+Extended tools: enabled by scope toggles or when tech signals justify them (e.g., WP detected → WPScan, WordPress confirmed).
+
+Dynamic scope expansion: Recon/Scan add parameterized URLs to scope.allowedUrls automatically for exploit phase.
+
+Always-on guardrails: rateLimit + engagement header enforced across all phases.
